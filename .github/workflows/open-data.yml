@@ -46,7 +46,7 @@ jobs:
 
       - name: Build open.db
         run: |
-          VERSION=$(date -u +%Y%m%d)
+          VERSION=$(date -u +%Y%m%d%H)   # hour included so a same-day rebuild still counts as newer
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           python3 pipeline/build_open_db.py --italian work/it.jsonl --english work/en-it.jsonl --tatoeba work/tatoeba \
             --out work/open.db --version "$VERSION"
@@ -72,7 +72,7 @@ jobs:
               "sha256": hashlib.sha256(open(gz, "rb").read()).hexdigest(),
               "size": os.path.getsize(gz),
               "entries": entries,
-              "built": v,
+              "built": v[:8],
               "notes": "Wiktionary (CC BY-SA 4.0) via kaikki.org; Tatoeba (CC BY 2.0 FR)",
           }
           json.dump(manifest, open("work/latest.json", "w"), indent=2)
