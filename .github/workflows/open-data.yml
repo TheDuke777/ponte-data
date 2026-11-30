@@ -1,0 +1,78 @@
+# Rebuilds Ponte's open-data dictionary (Wiktionary + Tatoeba) and publishes it for the app's updater.
+# The app reads: https://github.com/TheDuke777/ponte-data/releases/download/open-data/latest.json
+name: Open data
+
+on:
+  schedule:
+    - cron: "17 4 3 * *"   # monthly; kaikki.org regenerates its extracts roughly weekly
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: open-data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download Tatoeba and Italian Wiktionary
+        run: |
+          mkdir -p work/tatoeba
+          cd work/tatoeba
+          for f in per_language/ita/ita_sentences.tsv.bz2 per_language/eng/eng_sentences.tsv.bz2 links.tar.bz2; do
+            curl -fsSL --retry 3 -O "https://downloads.tatoeba.org/exports/$f"
+          done
+          cd ..
+          curl -fsSL --retry 3 -o it.jsonl https://kaikki.org/dictionary/Italian/kaikki.org-dictionary-Italian.jsonl
+
+      - name: Build open.db (English Wiktionary is streamed, never stored)
+        run: |
+          VERSION=$(date -u +%Y%m%d)
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          curl -fsSL --retry 3 https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl \
+            | python3 pipeline/build_open_db.py --italian work/it.jsonl --english - --tatoeba work/tatoeba \
+                --out work/open.db --version "$VERSION"
+          gzip -9 -c work/open.db > "work/open-$VERSION.db.gz"
+          ls -la work
+
+      - name: Write manifest
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, sqlite3
+          v = os.environ["VERSION"]
+          gz = f"work/open-{v}.db.gz"
+          entries = sqlite3.connect("work/open.db").execute("select count(*) from entry").fetchone()[0]
+          manifest = {
+              "version": int(v),
+              "url": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}/releases/download/open-data/open-{v}.db.gz",
+              "sha256": hashlib.sha256(open(gz, "rb").read()).hexdigest(),
+              "size": os.path.getsize(gz),
+              "entries": entries,
+              "built": v,
+              "notes": "Wiktionary (CC BY-SA 4.0) via kaikki.org; Tatoeba (CC BY 2.0 FR)",
+          }
+          json.dump(manifest, open("work/latest.json", "w"), indent=2)
+          print(manifest)
+          PY
+
+      - name: Publish to the open-data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view open-data >/dev/null 2>&1 || gh release create open-data --title "Open dictionary data" \
+            --notes "Rebuilt monthly from Wiktionary (CC BY-SA 4.0, via kaikki.org) and Tatoeba (CC BY 2.0 FR). Ponte downloads latest.json." \
+            --latest=false
+          gh release upload open-data "work/open-$VERSION.db.gz" --clobber
+          gh release upload open-data work/latest.json --clobber
+          # Keep the current and previous builds only.
+          gh release view open-data --json assets -q '.assets[].name' | grep '^open-.*\.db\.gz$' | sort -r | tail -n +3 \
+            | xargs -r -n1 gh release delete-asset open-data -y
