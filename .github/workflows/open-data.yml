@@ -18,6 +18,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 180
+    defaults:
+      run:
+        shell: bash   # -eo pipefail: a failed download inside a pipe must fail the step
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,13 +37,25 @@ jobs:
           cd ..
           curl -fsSL --retry 3 -o it.jsonl https://kaikki.org/dictionary/Italian/kaikki.org-dictionary-Italian.jsonl
 
-      - name: Build open.db (English Wiktionary is streamed, never stored)
+      - name: English entries with Italian translations (3.4 GB streamed, only matching lines kept)
+        run: |
+          curl -fsSL --retry 3 https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl \
+            | grep -F '"code": "it"' > work/en-it.jsonl
+          wc -l work/en-it.jsonl
+          test "$(wc -l < work/en-it.jsonl)" -gt 10000   # a truncated download must not publish
+
+      - name: Build open.db
         run: |
           VERSION=$(date -u +%Y%m%d)
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
-          curl -fsSL --retry 3 https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl \
-            | python3 pipeline/build_open_db.py --italian work/it.jsonl --english - --tatoeba work/tatoeba \
-                --out work/open.db --version "$VERSION"
+          python3 pipeline/build_open_db.py --italian work/it.jsonl --english work/en-it.jsonl --tatoeba work/tatoeba \
+            --out work/open.db --version "$VERSION"
+          python3 - <<'PY'
+          import sqlite3
+          n = dict(sqlite3.connect("work/open.db").execute("select lang, count(*) from entry group by lang").fetchall())
+          print(n)
+          assert n.get("it", 0) > 300000 and n.get("en", 0) > 10000, f"suspiciously small build: {n}"
+          PY
           gzip -9 -c work/open.db > "work/open-$VERSION.db.gz"
           ls -la work
 
