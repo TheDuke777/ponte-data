@@ -7,7 +7,9 @@ Open dictionary data for the Ponte app (Italian ⇄ English), rebuilt monthly by
 - **Italian entries from English Wiktionary**, via [kaikki.org](https://kaikki.org) (wiktextract): definitions,
   gender, IPA, etymology, inflections and conjugation tables. CC BY-SA 4.0.
 - **Italian translations on English Wiktionary's English entries**, for English → Italian lookups. CC BY-SA 4.0.
-- **Italian–English sentence pairs from [Tatoeba](https://tatoeba.org)**. CC BY 2.0 FR.
+- **Italian–English sentence pairs from [Tatoeba](https://tatoeba.org)**. CC BY 2.0 FR. Used as example
+  sentences for each word, and as a phrasebook: short, everyday sentences sorted by English keywords into the
+  app's 20 phrasebook categories (about 100 each), preferring requests and questions a traveller would use.
 
 Each run publishes `open-YYYYMMDD.db.gz` and `latest.json` to the `open-data` release. The app polls:
 

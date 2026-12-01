@@ -350,6 +350,151 @@ def example_index(pairs, per_word=3):
     return idx
 
 
+# ---------------------------------------------------------------- phrasebook
+
+# VidaLingua's 20 phrasebook categories (id, English, Italian): the app merges these into the same categories by
+# English name, so the names must match its own exactly.
+PHRASE_CATEGORIES = [
+    (1, "Greetings", "Saluti"), (2, "Conversation", "Conversazione"), (3, "Traveling", "In Viaggio"),
+    (4, "Transportation", "Trasporto"), (5, "Asking Directions / Directions", "Chiedere Indicazioni / Indicazioni"),
+    (6, "Accommodations", "Sistemazioni"), (7, "Communications", "Comunicazioni"), (8, "Eating Out / Dining", "Mangiare Fuori"),
+    (9, "Going Out", "Uscire"), (10, "Sightseeing", "Visitare i luoghi"), (11, "Shopping", "Fare Acquisti"),
+    (12, "Activities", "Attività"), (13, "Weather", "Il Tempo"), (14, "Money", "Denaro"), (15, "Making Friends", "Fare Amicizia"),
+    (16, "Flirting", "Flirtare"), (17, "Useful Expressions / Useful", "Espressioni Utili / Utili"), (18, "Services", "Servizi"),
+    (19, "Essentials", "Essenziali"), (20, "Emergencies", "Emergenze"),
+]
+
+# English patterns per category id, checked in this order (first match wins), so the specific situations claim a
+# sentence before the general ones. Bare words that are often something else ("trains", "no", "open") are only
+# used inside phrases.
+PLACES = (r"station|hotel|museum|bathroom|toilet|restroom|bank|street|square|church|beach|airport|pharmacy|hospital|"
+          r"restaurant|exit|entrance|bus stop|post office|cent(?:re|er)|market|supermarket|embassy|police station|taxi rank|"
+          r"ticket office|nearest|cathedral|castle|park|harbou?r|port|platform")
+PHRASE_KEYWORDS = [
+    (20, r"^help\b|help me[!.]?$|help us[!.]?$|help!|somebody help|please help|i need help[!.]?$|can you help me\??$|"
+         r"could you help me\??$|call the police|police|fire!|ambulance|emergency|"
+         r"it hurts|does it hurt|i'm hurt|injured|bleeding|accident|stolen|thief|robbed|call a doctor|i'm sick|i am sick|"
+         r"i feel sick|allergic|i've lost|i have lost"),
+    (16, r"i love you|kiss me|kiss you|you're beautiful|you are beautiful|you're cute|you're handsome|i miss you|"
+         r"go out with me|on a date|darling|sweetheart|your eyes|your smile|marry me|you're pretty"),
+    (13, r"weather|rain|raining|rainy|snow|snowing|sunny|windy|storm|cloudy|foggy|temperature|degrees|"
+         r"it's (?:very |so |too )?(?:hot|cold|warm)|it is (?:very |so |too )?(?:hot|cold|warm)|umbrella"),
+    (14, r"money|cash|credit card|bank|euros?|dollars?|exchange rate|atm|change money|pay by|pay with|pay for|"
+         r"can i pay|how much does it cost|how much is it|how much do i owe|tip|receipt|coins?"),
+    (6, r"hotel|reservation|book a room|single room|double room|check in|check-in|check out|checkout|room key|"
+        r"vacancies|towels?|pillow|blanket|air conditioning|my room|a room"),
+    (4, r"the train|by train|train station|bus|taxi|tickets?|subway|metro|platform|tram|ferry|rent a car|"
+        r"gas station|petrol|parking|park the car|is this seat|timetable|next train|last train|first train|"
+        r"what time does the (?:train|bus|plane|flight|ferry|boat) (?:leave|arrive|depart)|which line|stop here"),
+    (5, rf"(?:where is|where's|where are|how do i get to|how can i get to|how far is|is it far to)\s+(?:the |a |an )?(?:{PLACES})|"
+        r"turn left|turn right|on the left|on the right|straight ahead|is it far|far from here|near here|"
+        r"on the map|i'm lost|i am lost|which way|around the corner"),
+    (8, r"restaurant|menu|waiter|waitress|the bill|the check|table for|i'm hungry|are you hungry|i'm thirsty|"
+        r"dinner|lunch|breakfast|delicious|dessert|vegetarian|a glass of|a cup of|a bottle of|wine|beer|coffee|"
+        r"enjoy your meal|to order|bon app[eé]tit|tasty"),
+    (10, r"museum|church|castle|cathedral|guided tour|a tour|tour guide|monument|ruins|art gallery|sightseeing|"
+         r"the view|visit (?:the|this|a|an) (?:museum|church|castle|city|town|monument|gallery|palace|ruins|cathedral)|"
+         r"palace|old town|take a picture|take a photo|opening hours"),
+    (11, r"buy|shop|shops|shopping|store|how much (?:is|are|does|do|for)|price|expensive|cheap|size|try (?:it|this|them) on|"
+         r"discount|on sale|market|gift|souvenir|cashier|fitting room"),
+    (7, r"phone|telephone|call me|call you|email|e-mail|internet|wifi|wi-fi|message|text me|stamps?|"
+        r"post office|charger|battery|phone number|your address|my address"),
+    (18, r"hairdresser|haircut|barber|laundry|dry clean|repair|mechanic|appointment|dentist|doctor|pharmacy|"
+         r"chemist|prescription|medicine"),
+    (9, r"bar|club|nightclub|party|dance|dancing|concert|movies?|cinema|theat(?:er|re)|a show|the show|tonight|go out|drinks|"
+        r"have fun|disco"),
+    (12, r"swim|swimming|beach|ski|skiing|hike|hiking|sports?|football|soccer|tennis|play cards|chess|bike|bicycle|"
+         r"fishing|surf|surfing|gym|go for a walk"),
+    (3, r"passport|luggage|suitcase|baggage|trip|travel|traveling|travelling|vacation|holidays?|flight|plane|"
+        r"airport|customs|visa|tourists?|abroad|journey"),
+    (2, r"do you speak|speak english|speak italian|i don't understand|i do not understand|do you understand|"
+        r"what does (?:\w+ ){0,3}mean|what do you mean|repeat|speak more slowly|how do you say|how do you spell|my name is|"
+        r"what's your name|what is your name|where are you from|i'm from|i am from|language"),
+    (1, r"hello|^hi\b|good morning|good afternoon|good evening|good night|goodbye|bye|"
+        r"see you (?:later|soon|tomorrow|tonight|again|next)|how are you|nice to meet you|pleased to meet you|welcome|"
+        r"take care[.!]?$|have a nice"),
+    (15, r"friends?|are you married|i'm married|children|kids|what do you do|job|where do you live|i live|family|"
+         r"brother|sister|hobby|how old|birthday|years old|student|do you like|i like"),
+    (19, r"toilet|bathroom|restroom|what time is it|what's the time|"
+         r"(?:is it|are you|is the \w+) (?:open|closed)|i need (?:a|an|some|to)|drinking water|some water|o'clock"),
+    (17, r"^(?:yes|no|please|thank you|thanks|sorry|excuse me|of course|maybe|perhaps|i don't know|okay|ok|i agree|"
+         r"wait|hurry|no problem|never mind|good idea|congratulations|cheers|be careful|careful|good luck|"
+         r"i'm sorry|don't worry|that's right|not at all|let's go|really|exactly)\b"),
+]
+# A sentence matching a category but also one of these is not used there ("I love you, Mother" is not flirting).
+PHRASE_EXCLUDE = {16: re.compile(r"\b(?:mother|father|mom|mum|dad|bro|brother|sister|son|daughter|grandma|grandpa)\b", re.IGNORECASE)}
+PHRASE_RE = [(cid, re.compile(r"\b(?:" + kw + r")(?!\w)", re.IGNORECASE)) for cid, kw in PHRASE_KEYWORDS]
+
+# What makes a sentence phrasebook-like: talking to someone, asking or requesting, here and now.
+PHRASE_GOOD = re.compile(r"^(?:where|how much|how many|how do|how long|how far|can i|could i|can you|could you|may i|"
+                         r"do you have|is there|are there|i'd like|i would like|i need|please|what time|is it|is this|"
+                         r"excuse me|let's|would you|i'm looking for|i am looking for)\b", re.IGNORECASE)
+PHRASE_THIRD = re.compile(r"\b(?:he|she|him|her|his|hers|they|them|their)\b", re.IGNORECASE)
+PHRASE_PAST = re.compile(r"\b(?:was|were|did|had|went|came|saw|said|told|got|took|made)\b", re.IGNORECASE)
+# Regular past tenses ("I cleaned"), but not adjectives that look like them ("I'm tired", "it's closed").
+PHRASE_PAST_ED = re.compile(r"\b(?!(?:need|tired|closed|married|interested|excited|worried|bored|scared|located|included|"
+                            r"allowed|used|engaged|lost|reserved|booked|called|named|red|bed|seed|speed)\b)\w{3,}ed\b", re.IGNORECASE)
+PHRASE_ODD = re.compile(r"\b(?:kill|killed|die|dead|gun|stupid|idiot|hate|damn|shit|fuck)\w*", re.IGNORECASE)
+
+# Capitalised words that may appear mid-sentence without making it about a particular person.
+PHRASE_ALLOWED_CAPS = set("""I I'm I'd I'll I've Mr Mrs Ms Dr English Italian Italy Italians Rome Milan Venice Florence
+Naples Sicily Europe European French Spanish German America American Christmas Easter Monday Tuesday Wednesday
+Thursday Friday Saturday Sunday January February March April May June July August September October November
+December OK Wi-Fi""".split())
+
+
+def phrase_score(en):
+    """Higher for things a traveller would say; sentences below zero are not used."""
+    score = 0
+    if PHRASE_GOOD.search(en): score += 3
+    if en.rstrip().endswith("?"): score += 1
+    if re.search(r"\b(?:you|your|i|i'm|i'd|me|my|we|us)\b", en, re.IGNORECASE): score += 1
+    if PHRASE_THIRD.search(en): score -= 3
+    if PHRASE_PAST.search(en): score -= 2
+    elif PHRASE_PAST_ED.search(en): score -= 2
+    if PHRASE_ODD.search(en): score -= 5
+    return score
+
+
+def phrasebook(pairs, per_category=100):
+    """Short, generic Tatoeba sentences sorted into the phrasebook categories: {category id: [(italian, english)]}."""
+    candidates = collections.defaultdict(list)
+    for it, en in pairs:
+        if len(it) > 60 or len(en) > 70 or len(en.split()) > 10 or len(it.split()) < 2:
+            continue
+        words = re.findall(r"[A-Za-z][\w'-]*", en)
+        # Sentences about someone in particular (Tom, Mary…) make poor phrasebook entries.
+        if any(w[0].isupper() and w not in PHRASE_ALLOWED_CAPS for w in words[1:]):
+            continue
+        if words and words[0][0].isupper() and words[0] not in PHRASE_ALLOWED_CAPS and re.search(r"\b" + re.escape(words[0]) + r"\b", it):
+            continue  # "Tom è qui." — a name in both languages
+        score = phrase_score(en)
+        if score < 0:
+            continue
+        for cid, rx in PHRASE_RE:
+            if rx.search(en):
+                if not (cid in PHRASE_EXCLUDE and PHRASE_EXCLUDE[cid].search(en)):
+                    candidates[cid].append((-score, len(it), it, en))
+                break
+    out = {}
+    seen_it, seen_en = set(), set()
+    for cid, lst in candidates.items():
+        picked = []
+        openers = collections.Counter()  # variety: not every phrase "Please…" or "Where is…"
+        for _, _, it, en in sorted(lst):
+            key_it, key_en = it.lower().rstrip(".!?"), en.lower().rstrip(".!?")
+            opener = " ".join(key_en.split()[:2])
+            if key_it in seen_it or key_en in seen_en or openers[opener] >= per_category // 8:
+                continue
+            openers[opener] += 1
+            seen_it.add(key_it); seen_en.add(key_en)
+            picked.append((it, en))
+            if len(picked) >= per_category:
+                break
+        out[cid] = picked
+    return out
+
+
 # ---------------------------------------------------------------- output
 
 SCHEMA = [
@@ -378,12 +523,14 @@ def main():
 
     stats = collections.Counter()
     t0 = time.time()
-    examples = {}
+    examples, phrases = {}, {}
     if a.tatoeba:
         pairs = tatoeba_pairs(a.tatoeba)
         stats["tatoeba_pairs"] = len(pairs)
         examples = example_index(pairs)
-        print(f"tatoeba: {len(pairs)} pairs, {len(examples)} indexed words", file=sys.stderr)
+        phrases = phrasebook(pairs)
+        stats["phrases"] = sum(len(v) for v in phrases.values())
+        print(f"tatoeba: {len(pairs)} pairs, {len(examples)} indexed words, {stats['phrases']} phrasebook sentences", file=sys.stderr)
 
     # headword -> {"entries": [...], "conj": ..., "form_only": bool}
     it = collections.OrderedDict()
@@ -421,6 +568,10 @@ def main():
         quiz = int(" " not in word and word.islower())
         rows.append(("en", word, fold(word), 0, quiz, json.dumps({"entries": entries}, ensure_ascii=False, separators=(",", ":")), None))
     db.executemany("INSERT INTO entry(lang, headword, folded, is_form, quiz, body, conj) VALUES (?,?,?,?,?,?,?)", rows)
+    if phrases:
+        db.executemany("INSERT INTO phrase_category(id, english, italian) VALUES (?,?,?)", PHRASE_CATEGORIES)
+        db.executemany("INSERT INTO phrase(category_id, english, italian) VALUES (?,?,?)",
+                       [(cid, en, it_) for cid, lst in sorted(phrases.items()) for it_, en in lst])
     meta = {
         "format": "wikt1", "schema": "1", "version": a.version, "built": str(int(time.time() * 1000)),
         "sources": "Wiktionary (CC BY-SA 4.0) via kaikki.org; Tatoeba (CC BY 2.0 FR)",
